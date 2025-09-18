@@ -67,3 +67,16 @@
     .ob-panel { width: 100vw; border-left: none; }
     .ob-resize { display: none; }
 }
+
+/* Spinner + busy dot */
+@keyframes ob-spin { to { transform: rotate(360deg); } }
+.ob-spinner {
+    width:14px; height:14px; border-radius:50%;
+    border:2px solid currentColor; border-right-color: transparent;
+    animation: ob-spin .75s linear infinite;
+}
+.ob-busy-dot {
+    width:8px; height:8px; border-radius:50%;
+    background:#60a5fa; box-shadow: 0 0 0 3px rgba(96,165,250,.15);
+}
+

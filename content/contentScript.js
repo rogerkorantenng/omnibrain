@@ -1,9 +1,9 @@
-// content/contentScript.js — patch: LM availability + responsive resize
+// content/contentScript.js — with loading indicators + optional busy dot
 (async () => {
     const [storage, util, promptApi, sumApi, translatorApi, proofApi] = await Promise.all([
         import(chrome.runtime.getURL('lib/storage.js')),
         import(chrome.runtime.getURL('lib/util.js')),
-        import(chrome.runtime.getURL('ai/prompt.js')),      // now exports isLanguageModelReady()
+        import(chrome.runtime.getURL('ai/prompt.js')),
         import(chrome.runtime.getURL('ai/summarizer.js')),
         import(chrome.runtime.getURL('ai/translator.js')),
         import(chrome.runtime.getURL('ai/proofreader.js')).catch(() => ({ proof: async t=>t })),
@@ -23,7 +23,7 @@
     const root = document.createElement('div'); root.className = 'ob-root'; shadow.appendChild(root);
     const panel = document.createElement('div'); panel.className = 'ob-panel'; root.appendChild(panel);
 
-    // --- RESIZE HANDLE (new) ---
+    // --- RESIZE HANDLE ---
     const resize = document.createElement('div');
     resize.className = 'ob-resize';
     panel.appendChild(resize);
@@ -51,7 +51,11 @@
     // Header + Tabs
     panel.innerHTML += `
     <div class="ob-header">
-      <div><strong>OmniBrain</strong> <span style="opacity:.7; font-size:12px;">(Responsive)</span></div>
+      <div style="display:flex; align-items:center; gap:8px;">
+        <strong>OmniBrain</strong>
+        <span id="ob-busy" class="ob-busy-dot" style="display:none;" title="Working…"></span>
+        <span style="opacity:.7; font-size:12px;">(Responsive)</span>
+      </div>
       <button id="ob-close" class="ob-btn">✕</button>
     </div>
     <div class="ob-tabs">
@@ -63,9 +67,9 @@
     <div class="ob-body">
       <section id="ob-research" class="ob-section open">
         <div class="ob-row">
-          <button id="r-scan" class="ob-btn">🔎 Scan Open Tabs</button>
-          <button id="r-sumall" class="ob-btn">🧠 Summarize All</button>
-          <button id="r-cluster" class="ob-btn">🧩 Cluster Pros/Cons/Gaps/Future</button>
+          <button id="r-scan" class="ob-btn">🔎 <span class="txt">Scan Open Tabs</span></button>
+          <button id="r-sumall" class="ob-btn">🧠 <span class="txt">Summarize All</span></button>
+          <button id="r-cluster" class="ob-btn">🧩 <span class="txt">Cluster Pros/Cons/Gaps/Future</span></button>
         </div>
         <div class="ob-row">
           <select id="r-lang" class="ob-select" style="max-width: 260px;">
@@ -95,29 +99,29 @@
           </select>
         </div>
         <div class="ob-row ob-grid" style="grid-template-columns: 1fr 1fr 1fr;">
-          <button id="c-rewrite" class="ob-btn primary">✨ Rewrite</button>
+          <button id="c-rewrite" class="ob-btn primary">✨ <span class="txt">Rewrite</span></button>
           <select id="c-lang" class="ob-select">
             <option value="">No translation</option>
             <option value="en">English</option><option value="ja">Japanese</option><option value="fr">French</option>
             <option value="es">Spanish</option><option value="de">German</option><option value="ar">Arabic</option><option value="zh">Chinese</option>
           </select>
-          <button id="c-proof" class="ob-btn">🧹 Proofread</button>
+          <button id="c-proof" class="ob-btn">🧹 <span class="txt">Proofread</span></button>
         </div>
         <div class="ob-row"><div class="ob-card"><h5>Output</h5><pre id="c-out" class="ob-mono"></pre></div></div>
       </section>
 
       <section id="ob-travel" class="ob-section">
         <div class="ob-row ob-grid" style="grid-template-columns: 1fr 1fr;">
-          <button id="t-3" class="ob-btn primary">🌟 3 Things to Know</button>
-          <button id="t-phrase" class="ob-btn">🗣️ Phrasebook</button>
+          <button id="t-3" class="ob-btn primary">🌟 <span class="txt">3 Things to Know</span></button>
+          <button id="t-phrase" class="ob-btn">🗣️ <span class="txt">Phrasebook</span></button>
         </div>
         <div class="ob-row"><div class="ob-card"><h5>Output</h5><pre id="t-out" class="ob-mono"></pre></div></div>
       </section>
 
       <section id="ob-study" class="ob-section">
         <div class="ob-row ob-grid" style="grid-template-columns: 1fr 1fr;">
-          <button id="s-flash" class="ob-btn primary">📚 Flashcards</button>
-          <button id="s-qa" class="ob-btn">❓ Q&A</button>
+          <button id="s-flash" class="ob-btn primary">📚 <span class="txt">Flashcards</span></button>
+          <button id="s-qa" class="ob-btn">❓ <span class="txt">Q&A</span></button>
         </div>
         <div class="ob-row"><textarea id="s-input" rows="6" class="ob-textarea" placeholder="(Optional) Paste text; otherwise we'll use this page"></textarea></div>
         <div class="ob-row"><div class="ob-card"><h5>Output</h5><pre id="s-out" class="ob-mono"></pre></div></div>
@@ -135,12 +139,53 @@
             panel.querySelector('#ob-'+tab).classList.add('open');
         };
     });
-    panel.querySelector('#ob-close').onclick = () => panel.classList.remove('open');
+    panel.querySelector('#ob-close').onclick = () => closePanel();
+
+    function closePanel(){
+        // tiny close animation (optional): toggle class .closing if you added CSS; for now just hide
+        panel.classList.remove('open');
+    }
 
     // Toast helper
     function toast(msg, ms=2000) {
         const t = document.createElement('div'); t.className = 'ob-toast'; t.textContent = msg;
         root.appendChild(t); setTimeout(()=>t.remove(), ms);
+    }
+
+    // Busy dot (global)
+    const busy = panel.querySelector('#ob-busy');
+    let busyCount = 0;
+    function setBusy(on) {
+        busyCount += on ? 1 : -1;
+        if (busyCount < 0) busyCount = 0;
+        busy.style.display = busyCount > 0 ? 'inline-block' : 'none';
+    }
+
+    // Button-level loading helper
+    function withLoading(btn, run, labelWhenBusy='Working…') {
+        return async () => {
+            if (!btn) return;
+            const prevDisabled = btn.disabled;
+            const txt = btn.querySelector('.txt');
+            const prevText = txt ? txt.textContent : '';
+            const spinner = document.createElement('span');
+            spinner.className = 'ob-spinner';
+            try {
+                setBusy(true);
+                btn.disabled = true;
+                if (txt) txt.textContent = labelWhenBusy;
+                btn.insertBefore(spinner, btn.firstChild);
+                await run();
+            } catch (e) {
+                console.warn(e);
+                toast('Something went wrong. Check the console for details.');
+            } finally {
+                spinner.remove();
+                if (txt) txt.textContent = prevText;
+                btn.disabled = prevDisabled;
+                setBusy(false);
+            }
+        };
     }
 
     // === Availability gate for LanguageModel ===
@@ -151,91 +196,79 @@
 
     if (!lm.ok) {
         lmNeededBtns.forEach(b => { b.disabled = true; b.title = lm.reason; });
-        toast('LanguageModel unavailable on this device. Some features are disabled.', 4000);
+        toast('LanguageModel unavailable on this device. Some features are disabled.', 3000);
     }
 
-    // === Wire up actions (with try/catch + graceful fallbacks) ===
-    // Research
-    panel.querySelector('#r-scan').onclick = async () => {
+    // === Wire up actions with loading ===
+    panel.querySelector('#r-scan').onclick = withLoading(panel.querySelector('#r-scan'), async () => {
         await chrome.runtime.sendMessage({ type: 'scan:tabs' });
         toast('Scanned open tabs');
-    };
-    panel.querySelector('#r-sumall').onclick = async () => {
-        try {
-            const ds = await chrome.runtime.sendMessage({ type: 'storage:get', key: 'omnibrain:dataset' }) || [];
-            if (!ds.length) return toast('No dataset yet (use Scan Open Tabs)');
-            const res = await summarizeMany(ds.map(d => d.text));
-            const lang = panel.querySelector('#r-lang').value;
-            let out = res.join('\\n\\n---\\n\\n');
-            if (lang) out = await translateLocal(out, 'auto', lang, p => {/* progress toast if you want */});
-            const box = panel.querySelector('#r-digest'); const pre = panel.querySelector('#r-digest-text');
-            pre.textContent = out; box.style.display = 'block';
-        } catch (e) { toast('Summarizer/Translator unavailable'); }
-    };
-    panel.querySelector('#r-cluster')?.addEventListener('click', async () => {
+    }, 'Scanning…');
+
+    panel.querySelector('#r-sumall').onclick = withLoading(panel.querySelector('#r-sumall'), async () => {
+        const ds = await chrome.runtime.sendMessage({ type: 'storage:get', key: 'omnibrain:dataset' }) || [];
+        if (!ds.length) return toast('No dataset yet (use Scan Open Tabs)');
+        const res = await summarizeMany(ds.map(d => d.text));
+        const lang = panel.querySelector('#r-lang').value;
+        let out = res.join('\n\n---\n\n');
+        if (lang) out = await translateLocal(out, 'auto', lang);
+        const box = panel.querySelector('#r-digest'); const pre = panel.querySelector('#r-digest-text');
+        pre.textContent = out; box.style.display = 'block';
+    }, 'Summarizing…');
+
+    panel.querySelector('#r-cluster')?.addEventListener('click', withLoading(panel.querySelector('#r-cluster'), async () => {
         if (!lm.ok) return;
         const ds = await chrome.runtime.sendMessage({ type: 'storage:get', key: 'omnibrain:dataset' }) || [];
         if (!ds.length) return toast('No dataset yet');
-        try {
-            const packs = ds.map((d,i)=>`# Doc ${i+1}: ${d.title}\\n${d.text.slice(0,6000)}`);
-            let digest = await clusterFindings(packs.join('\\n\\n'));
-            const lang = panel.querySelector('#r-lang').value;
-            if (lang) digest = await translateLocal(digest, 'auto', lang);
-            const box = panel.querySelector('#r-digest'); const pre = panel.querySelector('#r-digest-text');
-            pre.textContent = digest; box.style.display = 'block';
-        } catch (e) { toast('LanguageModel/Translator unavailable'); }
-    });
+        const packs = ds.map((d,i)=>`# Doc ${i+1}: ${d.title}\n${d.text.slice(0,6000)}`);
+        let digest = await clusterFindings(packs.join('\n\n'));
+        const lang = panel.querySelector('#r-lang').value;
+        if (lang) digest = await translateLocal(digest, 'auto', lang);
+        const box = panel.querySelector('#r-digest'); const pre = panel.querySelector('#r-digest-text');
+        pre.textContent = digest; box.style.display = 'block';
+    }, 'Clustering…'));
 
-    // Copywriter
-    panel.querySelector('#c-rewrite')?.addEventListener('click', async () => {
+    panel.querySelector('#c-rewrite')?.addEventListener('click', withLoading(panel.querySelector('#c-rewrite'), async () => {
         if (!lm.ok) return;
         const text = panel.querySelector('#c-input').value.trim(); if (!text) return toast('Paste some text');
         const style = panel.querySelector('#c-style').value; const platform = panel.querySelector('#c-platform').value;
-        try {
-            let out = await restyle(text, { style, platform });
-            const lang = panel.querySelector('#c-lang').value;
-            if (lang) out = await translateLocal(out, 'auto', lang);
-            panel.querySelector('#c-out').textContent = out;
-        } catch (e) { toast('LanguageModel/Translator unavailable'); }
-    });
-    panel.querySelector('#c-proof').onclick = async () => {
+        let out = await restyle(text, { style, platform });
+        const lang = panel.querySelector('#c-lang').value;
+        if (lang) out = await translateLocal(out, 'auto', lang);
+        panel.querySelector('#c-out').textContent = out;
+    }, 'Rewriting…'));
+
+    panel.querySelector('#c-proof').onclick = withLoading(panel.querySelector('#c-proof'), async () => {
         const text = panel.querySelector('#c-input').value.trim(); if (!text) return toast('Paste some text');
-        try { panel.querySelector('#c-out').textContent = await proof(text, navigator.language.split('-')[0]); }
-        catch { toast('Proofreader unavailable'); }
-    };
+        panel.querySelector('#c-out').textContent = await proof(text, navigator.language.split('-')[0]);
+    }, 'Cleaning…');
 
-    // Travel
-    panel.querySelector('#t-3')?.addEventListener('click', async () => {
+    panel.querySelector('#t-3')?.addEventListener('click', withLoading(panel.querySelector('#t-3'), async () => {
         if (!lm.ok) return;
-        try {
-            const text = document.body?.innerText?.slice(0,150000) || '';
-            const brief = await summarizeText(text);
-            const out = await restyle(`Summarize for travelers: ${brief}`, { style: 'bullet', platform: 'neutral' });
-            panel.querySelector('#t-out').textContent = out;
-        } catch { toast('Summarizer/LanguageModel unavailable'); }
-    });
-    panel.querySelector('#t-phrase')?.addEventListener('click', async () => {
-        if (!lm.ok) return;
-        try {
-            const base = `Ask for directions; Order food; Ask price; Thank you; Where is the station?`;
-            const out = await phrasebook(base, { politeness: 'polite' });
-            panel.querySelector('#t-out').textContent = out;
-        } catch { toast('LanguageModel unavailable'); }
-    });
+        const text = document.body?.innerText?.slice(0,150000) || '';
+        const brief = await summarizeText(text);
+        const out = await restyle(`Summarize for travelers: ${brief}`, { style: 'bullet', platform: 'neutral' });
+        panel.querySelector('#t-out').textContent = out;
+    }, 'Summarizing…'));
 
-    // Study
-    panel.querySelector('#s-flash')?.addEventListener('click', async () => {
+    panel.querySelector('#t-phrase')?.addEventListener('click', withLoading(panel.querySelector('#t-phrase'), async () => {
+        if (!lm.ok) return;
+        const base = `Ask for directions; Order food; Ask price; Thank you; Where is the station?`;
+        const out = await phrasebook(base, { politeness: 'polite' });
+        panel.querySelector('#t-out').textContent = out;
+    }, 'Building…'));
+
+    panel.querySelector('#s-flash')?.addEventListener('click', withLoading(panel.querySelector('#s-flash'), async () => {
         if (!lm.ok) return;
         const txt = (panel.querySelector('#s-input').value.trim() || document.body?.innerText || '').slice(0,150000);
-        try { panel.querySelector('#s-out').textContent = await flashcards(txt); }
-        catch { toast('LanguageModel unavailable'); }
-    });
-    panel.querySelector('#s-qa')?.addEventListener('click', async () => {
+        panel.querySelector('#s-out').textContent = await flashcards(txt);
+    }, 'Generating…'));
+
+    panel.querySelector('#s-qa')?.addEventListener('click', withLoading(panel.querySelector('#s-qa'), async () => {
         if (!lm.ok) return;
         const txt = (panel.querySelector('#s-input').value.trim() || document.body?.innerText || '').slice(0,150000);
-        try { panel.querySelector('#s-out').textContent = await qaFromText(txt); }
-        catch { toast('LanguageModel unavailable'); }
-    });
+        panel.querySelector('#s-out').textContent = await qaFromText(txt);
+    }, 'Generating…'));
 
     // Toggle events
     window.addEventListener('omnibrain:toggle', () => panel.classList.toggle('open'));
