@@ -1,0 +1,34 @@
+{
+  "manifest_version": 3,
+  "name": "OmniBrain — Research • Copy • Travel • Study",
+  "version": "1.0.0",
+  "description": "An all-in-one on-device AI sidebar for research, copywriting, travel, and study. Uses Chrome built-in AI: LanguageModel, Summarizer, Translator.",
+  "action": { "default_popup": "ui/popup.html" },
+  "icons": { "128": "images/icon128.png" },
+
+  "permissions": ["storage", "tabs", "scripting", "activeTab"],
+  "host_permissions": ["<all_urls>"],
+  "background": { "service_worker": "service_worker.js" },
+
+  "content_scripts": [{
+    "matches": ["<all_urls>"],
+    "js": ["content/contentScript.js"],
+    "css": ["content/overlay.css"],
+    "run_at": "document_idle"
+  }],
+
+  "web_accessible_resources": [{
+    "resources": [
+      "content/overlay.css",
+      "content/extractor.js",
+      "ai/*.js",
+      "lib/*.js"
+    ],
+    "matches": ["<all_urls>"]
+  }],
+
+  "commands": {
+    "toggle_sidebar": { "suggested_key": { "default": "Ctrl+Shift+O" }, "description": "Toggle OmniBrain sidebar" },
+    "scan_tabs": { "suggested_key": { "default": "Ctrl+Shift+S" }, "description": "Scan open tabs for research" }
+  }
+}
